@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: viralflight-backend-staging
+    env: node
+    plan: free
+    branch: staging
+    autoDeploy: false
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: staging
+      - key: LOAD_TEST_OTP_BYPASS_ENABLED
+        value: "true"
+      - key: LOAD_TEST_OTP
+        value: "654321"
+      - key: LOAD_TEST_AUTH_TOKEN
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

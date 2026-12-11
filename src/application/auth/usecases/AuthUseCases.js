@@ -27,6 +27,25 @@ const isTestMobile = (mobile) => {
   );
 };
 
+// Reserved for staging load tests. Production always rejects this bypass, and
+// staging callers must also provide the private X-Load-Test-Key header.
+export const isLoadTestMobile = (mobile) => {
+  if (
+    env.nodeEnv === "production" ||
+    env.loadTestOtpBypassEnabled !== true ||
+    !mobile
+  ) {
+    return false;
+  }
+
+  return /^\+9199900\d{5}$/.test(normalizeMobile(mobile) || "");
+};
+
+export const isAuthorizedLoadTest = (mobile, loadTestKey) =>
+  isLoadTestMobile(mobile) &&
+  Boolean(env.loadTestAuthToken) &&
+  String(loadTestKey || "") === env.loadTestAuthToken;
+
 export class SendOtpUseCase extends UseCase {
   constructor({ userRepository, otpService, profileRepository }) {
     super();
@@ -50,6 +69,7 @@ export class SendOtpUseCase extends UseCase {
     isWhatsapp,
     whatsapp,
     sendOnWhatsapp,
+    loadTestKey,
   }) {
     const inputMobile = rawMobile || phone || phoneNumber;
     const mobile = normalizeMobile(inputMobile);
@@ -77,6 +97,8 @@ export class SendOtpUseCase extends UseCase {
     }
 
     const isTest = isTestMobile(mobile);
+    const isLoadTest = isAuthorizedLoadTest(mobile, loadTestKey);
+    const bypassOtp = isTest || isLoadTest;
     const role = rawRole || (isTest ? (env.testUserRole || "influencer") : undefined);
 
     if (!ALLOWED_ROLES.includes(role)) {
@@ -86,7 +108,7 @@ export class SendOtpUseCase extends UseCase {
     const existingUser = await this.userRepository.findByMobileAndRole(mobile, role);
     const lastOtpUser = await this.userRepository.findLatestByMobile(mobile);
 
-    if (!isTest && lastOtpUser?.lastOtpRequestedAt) {
+    if (!bypassOtp && lastOtpUser?.lastOtpRequestedAt) {
       const retryAfterMs =
         env.otpResendCooldownMs -
         (Date.now() - new Date(lastOtpUser.lastOtpRequestedAt).getTime());
@@ -100,19 +122,25 @@ export class SendOtpUseCase extends UseCase {
       }
     }
 
-    if (!isTest) {
+    if (!bypassOtp) {
       await this.otpService.sendOtp(mobile, selectedChannel);
     }
 
     await this.userRepository.upsertOtpRequest({
       mobile,
       role,
-      isMobileVerified: isTest ? true : (existingUser?.isMobileVerified ?? false),
-      ...(isTest
+      isMobileVerified: bypassOtp ? true : (existingUser?.isMobileVerified ?? false),
+      ...(bypassOtp
         ? {
-            otp: env.testUserOtp || "123456",
-            displayName: "Reviewer Influencer",
-            isProfileComplete: true,
+            otp: isLoadTest
+              ? env.loadTestOtp || "654321"
+              : env.testUserOtp || "123456",
+            ...(isTest
+              ? {
+                  displayName: "Reviewer Influencer",
+                  isProfileComplete: true,
+                }
+              : {}),
           }
         : {}),
     });
@@ -135,10 +163,20 @@ export class VerifyOtpUseCase extends UseCase {
     this.otpService = otpService;
   }
 
-  async execute({ mobile: rawMobile, phone, phoneNumber, otp, role, referralCode }) {
+  async execute({
+    mobile: rawMobile,
+    phone,
+    phoneNumber,
+    otp,
+    role,
+    referralCode,
+    loadTestKey,
+  }) {
     const inputMobile = rawMobile || phone || phoneNumber;
     const mobile = normalizeMobile(inputMobile);
     const isTest = isTestMobile(mobile);
+    const isLoadTest = isAuthorizedLoadTest(mobile, loadTestKey);
+    const bypassOtp = isTest || isLoadTest;
     let selectedRole =
       typeof role === "string" ? role.trim().toLowerCase() : undefined;
 
@@ -172,8 +210,10 @@ export class VerifyOtpUseCase extends UseCase {
     }
 
     let approved = false;
-    if (isTest) {
-      const testOtp = env.testUserOtp || "123456";
+    if (bypassOtp) {
+      const testOtp = isLoadTest
+        ? env.loadTestOtp || "654321"
+        : env.testUserOtp || "123456";
       approved =
         String(otp).trim() === testOtp ||
         (user.otp && String(otp).trim() === String(user.otp).trim());

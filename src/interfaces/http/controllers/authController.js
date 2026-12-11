@@ -5,13 +5,19 @@ import { deleteAccount as deleteAuthenticatedAccount } from '../../../applicatio
 
 export const sendOtp = asyncHandler(async (req, res) => {
   console.log("[Auth:sendOtp] Received send-otp request body:", req.body);
-  const result = await container.sendOtpUseCase.execute(req.body);
+  const result = await container.sendOtpUseCase.execute({
+    ...req.body,
+    loadTestKey: req.get("x-load-test-key"),
+  });
   console.log("[Auth:sendOtp] Send-otp result:", result);
   sendSuccess(res, result);
 });
 
 export const verifyOtp = asyncHandler(async (req, res) => {
-  const result = await container.verifyOtpUseCase.execute(req.body);
+  const result = await container.verifyOtpUseCase.execute({
+    ...req.body,
+    loadTestKey: req.get("x-load-test-key"),
+  });
   sendSuccess(res, result);
 });
 

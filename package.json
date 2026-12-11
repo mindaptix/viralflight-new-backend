@@ -13,7 +13,8 @@
     "generate:types": "payload generate:types",
     "seed:communities": "node scripts/seed-communities.js",
     "seed:demo": "node scripts/seed-demo-data.js",
-    "seed:all": "node scripts/seed-communities.js && node scripts/seed-demo-data.js"
+    "seed:all": "node scripts/seed-communities.js && node scripts/seed-demo-data.js",
+    "load-test:signup": "node scripts/load-test-signup.mjs"
   },
   "keywords": [],
   "author": "",

@@ -8,4 +8,8 @@ export const env = {
   testUserMobile: process.env.TEST_USER_MOBILE || "+919876543211",
   testUserOtp: process.env.TEST_USER_OTP || "123456",
   testUserRole: process.env.TEST_USER_ROLE || "influencer",
+  loadTestOtpBypassEnabled:
+    String(process.env.LOAD_TEST_OTP_BYPASS_ENABLED || "").toLowerCase() === "true",
+  loadTestOtp: process.env.LOAD_TEST_OTP || "654321",
+  loadTestAuthToken: process.env.LOAD_TEST_AUTH_TOKEN || "",
 };
