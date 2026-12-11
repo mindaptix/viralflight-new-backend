@@ -1,6 +1,6 @@
 import { decryptToken } from '../../infrastructure/external/meta/MetaGraphService.js';
 import { AppError, ValidationError } from '../../shared/errors/AppError.js';
-import { getGroqApiKey, getGroqModel } from '../ai/groqConfig.js';
+import { getAiTimeoutMs, getGroqApiKey, getGroqChatCompletionsUrl, getGroqModel } from '../ai/groqConfig.js';
 
 export const isCommunityAiConfigured = () => Boolean(getGroqApiKey());
 
@@ -46,11 +46,11 @@ export const scanCommunityTopics = async ({ profile, allowedTopics, consent, fet
   }
   let response;
   try {
-    response = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+    response = await fetchImpl(getGroqChatCompletionsUrl(), {
       method: 'POST',
       headers: { Authorization: `Bearer ${getGroqApiKey()}`, 'Content-Type': 'application/json' },
       // Keep total upstream work below the app's 30-second request timeout.
-      signal: AbortSignal.timeout(18000),
+      signal: AbortSignal.timeout(getAiTimeoutMs(18000)),
       body: JSON.stringify({
         model: getGroqModel(),
         max_completion_tokens: 700,

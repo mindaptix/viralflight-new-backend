@@ -77,19 +77,37 @@ async function callGroq(input: {
   system: string
   user: string
 }) {
+  const provider = String(process.env.AI_PROVIDER || '').trim().toLowerCase()
+  const useKryvo =
+    provider === 'kryvo' || (provider !== 'groq' && Boolean(process.env.KRYVO_API_KEY?.trim()))
   const apiKey = String(
-    process.env.GROQ_API_KEY || process.env.COMMUNITY_AI_API_KEY || '',
+    useKryvo
+      ? process.env.KRYVO_API_KEY || process.env.GROQ_API_KEY || process.env.COMMUNITY_AI_API_KEY || ''
+      : process.env.GROQ_API_KEY || process.env.COMMUNITY_AI_API_KEY || '',
   ).trim()
   if (!apiKey) return null
 
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+  const customUrl = String(process.env.AI_BASE_URL || process.env.GROQ_BASE_URL || '').trim()
+  const url = customUrl
+    ? customUrl.replace(/\/+$/, '').endsWith('/chat/completions')
+      ? customUrl.replace(/\/+$/, '')
+      : `${customUrl.replace(/\/+$/, '')}/chat/completions`
+    : useKryvo
+      ? 'https://kryvo.devmindaptix.com/api/v1/chat/completions'
+      : 'https://api.groq.com/openai/v1/chat/completions'
+
+  const model = useKryvo
+    ? String(process.env.KRYVO_MODEL || process.env.GROQ_MODEL || 'kryvo').trim()
+    : String(process.env.GROQ_MODEL || 'openai/gpt-oss-20b').trim()
+
+  const response = await fetch(url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: String(process.env.GROQ_MODEL || 'openai/gpt-oss-20b'),
+      model,
       temperature: 0.35,
       response_format: { type: 'json_object' },
       messages: [

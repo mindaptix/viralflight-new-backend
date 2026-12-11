@@ -1,11 +1,11 @@
 import sharp from 'sharp';
 import { AppError, ValidationError } from '../../shared/errors/AppError.js';
-import { getGroqApiKey } from '../ai/groqConfig.js';
+import { getVisionAiConfig } from '../ai/groqConfig.js';
 
 export const categories = ['Fashion', 'Lifestyle', 'Beauty', 'Fitness', 'Food', 'Travel', 'Tech', 'Finance', 'Gaming', 'Parenting', 'Education', 'Comedy', 'Music', 'Dance', 'Photography', 'Art & Design', 'Health & Wellness', 'Automobile', 'Real Estate', 'Sports', 'Pets', 'Spirituality', 'News & Commentary', 'DIY & Crafts'];
 
 export const analyzeCampaignImage = async ({ buffer, fetchImpl = fetch }) => {
-  const apiKey = getGroqApiKey();
+  const { apiKey, url, model } = getVisionAiConfig();
   if (!apiKey) throw new AppError('Campaign image AI is not configured yet.', 503);
   let image;
   try {
@@ -17,12 +17,12 @@ export const analyzeCampaignImage = async ({ buffer, fetchImpl = fetch }) => {
   }
   let response;
   try {
-    response = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+    response = await fetchImpl(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(30000),
       body: JSON.stringify({
-        model: process.env.GROQ_VISION_MODEL?.trim() || 'qwen/qwen3.8-27b',
+        model,
         temperature: 0.3,
         max_completion_tokens: 1600,
         response_format: { type: 'json_object' },

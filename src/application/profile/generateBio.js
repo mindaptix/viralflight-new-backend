@@ -1,5 +1,5 @@
 import { AppError, ValidationError } from '../../shared/errors/AppError.js';
-import { getGroqApiKey, getGroqModel } from '../ai/groqConfig.js';
+import { getAiTimeoutMs, getGroqApiKey, getGroqChatCompletionsUrl, getGroqModel } from '../ai/groqConfig.js';
 
 const cleanText = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const cleanList = (value) => Array.isArray(value)
@@ -29,13 +29,15 @@ export const generateBio = async ({ input, fetchImpl = fetch }) => {
   }
 
   const model = getGroqModel();
+  const chatUrl = getGroqChatCompletionsUrl();
+  const timeoutMs = getAiTimeoutMs(10000);
   for (const [attempt, budget] of [1000, 2400].entries()) {
     let response;
     try {
-      response = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+      response = await fetchImpl(chatUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
           model,
           temperature: 0.7,
