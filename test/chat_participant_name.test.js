@@ -59,6 +59,17 @@ test("chat can use a connected LinkedIn name for an older creator profile", () =
   );
 });
 
+test("chat skips a generic profile name when the influencer has a real login name", () => {
+  assert.equal(
+    resolveParticipantDisplayName({
+      role: "influencer",
+      user: { displayName: "Ananya Sharma" },
+      profile: { name: " Creator " },
+    }),
+    "Ananya Sharma",
+  );
+});
+
 test("chat only shows Creator when no identity field exists", () => {
   assert.equal(
     resolveParticipantDisplayName({

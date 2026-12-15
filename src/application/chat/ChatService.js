@@ -36,14 +36,17 @@ const firstPlatformUsername = (profile) => {
 
 export const resolveParticipantDisplayName = ({ user, profile, role }) => {
   if (role === "influencer") {
-    return (
-      profile?.name?.trim() ||
-      user?.displayName?.trim() ||
-      profile?.linkedin?.name?.trim() ||
-      profile?.instagram?.handle?.trim() ||
-      firstPlatformUsername(profile) ||
-      "Creator"
-    );
+    const names = [
+      profile?.name,
+      user?.displayName,
+      profile?.linkedin?.name,
+      profile?.instagram?.handle,
+      firstPlatformUsername(profile),
+    ];
+    const placeholders = new Set(["creator", "influencer", "user", "new user"]);
+    return names
+      .map((name) => name?.trim())
+      .find((name) => name && !placeholders.has(name.toLowerCase())) || "Creator";
   }
 
   if (role === "brand") {
