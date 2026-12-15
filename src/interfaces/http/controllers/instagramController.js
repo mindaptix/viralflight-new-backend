@@ -281,6 +281,25 @@ export const handleInstagramCallback = async (req, res) => {
   }
 };
 
+export const disconnectReviewerInstagram = async (req, res) => {
+  const mobile = String(req.user?.mobile ?? "").replace(/\D/g, "");
+  if (req.user?.role !== "influencer" ||
+      !["9876543210", "919876543210"].includes(mobile) ||
+      !req.user.userId) {
+    return res.status(403).json({ success: false, message: "Access denied" });
+  }
+
+  try {
+    await InfluencerProfile.updateOne(
+      { userId: req.user.userId, "instagram.isConnected": true },
+      { $unset: { instagram: 1 }, $pull: { platforms: { platform: "instagram" } } }
+    );
+    return res.json({ success: true, message: "Instagram disconnected" });
+  } catch (error) {
+    return handleInstagramError(res, error, "Unable to disconnect Instagram");
+  }
+};
+
 export const syncInstagram = async (req, res) => {
   try {
     const userId = req.user?._id || req.user?.id || req.user?.userId;

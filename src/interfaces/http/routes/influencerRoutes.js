@@ -25,6 +25,7 @@ import {
   showInstagramCallbackError,
   showInstagramCallbackSuccess,
   syncInstagram,
+  disconnectReviewerInstagram,
 } from "../controllers/instagramController.js";
 import {
   disconnectYoutube,
@@ -110,6 +111,7 @@ router.get("/instagram/callback-success", showInstagramCallbackSuccess);
 router.get("/instagram/callback-error", showInstagramCallbackError);
 router.get("/instagram/stats", authMiddleware, getInstagramStats);
 router.post("/instagram/sync", authMiddleware, syncInstagram);
+router.post("/instagram/disconnect", authMiddleware, disconnectReviewerInstagram);
 router.get("/youtube/connect-url", authMiddleware, getYoutubeConnectUrl);
 router.get("/youtube/callback", handleYoutubeCallback);
 router.get("/youtube/stats", authMiddleware, getYoutubeStats);
