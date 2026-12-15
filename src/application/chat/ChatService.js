@@ -7,6 +7,7 @@ import ChatMessage from "../../models/ChatMessage.js";
 import Conversation from "../../models/Conversation.js";
 import CommunityMembership from "../../models/CommunityMembership.js";
 import InfluencerProfile from "../../models/InfluencerProfile.js";
+import InfluencerSocialConnection from "../../models/InfluencerSocialConnection.js";
 import Notification from "../../models/Notification.js";
 import User from "../../models/User.js";
 import {
@@ -34,14 +35,18 @@ const firstPlatformUsername = (profile) => {
   return platform?.username?.trim() || "";
 };
 
-export const resolveParticipantDisplayName = ({ user, profile, role }) => {
+export const resolveParticipantDisplayName = ({ user, profile, role, connections = [] }) => {
   if (role === "influencer") {
     const names = [
       profile?.name,
+      profile?.displayName,
       user?.displayName,
       profile?.linkedin?.name,
       profile?.instagram?.handle,
       firstPlatformUsername(profile),
+      ...connections.flatMap(({ pageName, channelName, handle }) => [
+        pageName, channelName, handle,
+      ]),
     ];
     const placeholders = new Set(["creator", "influencer", "user", "new user"]);
     return names
@@ -124,13 +129,9 @@ export const getParticipantProfile = async (userId) => {
   if (role === "influencer") {
     const infProfile =
       roleProfile ||
-      (await InfluencerProfile.findOne({
-        $or: [
-          ...(user?._id ? [{ userId: user._id }] : []),
-          ...(user?.mobile
-            ? [{ mobile: { $in: mobileLookupCandidates(user.mobile) } }]
-            : []),
-        ],
+      (user?._id && await InfluencerProfile.findOne({ userId: user._id }).lean()) ||
+      (user?.mobile && await InfluencerProfile.findOne({
+        mobile: { $in: mobileLookupCandidates(user.mobile) },
       }).lean());
     if (infProfile) {
       profile.name = resolveParticipantDisplayName({
@@ -145,6 +146,15 @@ export const getParticipantProfile = async (userId) => {
       profile.city = infProfile.city || "";
       profile.instagramHandle =
         infProfile.instagram?.handle || firstPlatformUsername(infProfile);
+    }
+    if (profile.name === "Creator" && user?._id) {
+      const connections = await InfluencerSocialConnection.find({
+        userId: user._id,
+        isConnected: true,
+      }).select("pageName channelName handle").sort({ platform: 1 }).lean();
+      profile.name = resolveParticipantDisplayName({
+        user, profile: infProfile, role, connections,
+      });
     }
   } else if (role === "brand") {
     const brandProfile =
