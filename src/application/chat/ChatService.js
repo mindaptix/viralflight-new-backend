@@ -460,18 +460,28 @@ export const getConversationMessages = async ({
   const skip = (page - 1) * limit;
 
   const filter = { conversationId: conversation._id };
+  const recipientId = toId(
+    conversation.participants.find((id) => toId(id) !== currentUserId),
+  );
 
-  const [total, messages] = await Promise.all([
+  const [total, messages, recipient] = await Promise.all([
     ChatMessage.countDocuments(filter),
     ChatMessage.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
+    getParticipantProfile(recipientId),
   ]);
 
   return {
     data: messages.map(mapChatMessageData),
+    conversation: {
+      id: toId(conversation._id),
+      recipient: recipient || { userId: recipientId, name: "User" },
+      campaign_id: toId(conversation.campaignId) || null,
+      campaign_title: conversation.campaignTitle || "",
+    },
     pagination: {
       total,
       page,
