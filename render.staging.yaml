@@ -11,6 +11,12 @@ services:
     envVars:
       - key: NODE_ENV
         value: staging
+      - key: TEST_USER_MOBILE
+        sync: false
+      - key: TEST_USER_OTP
+        sync: false
+      - key: TEST_USER_ROLE
+        value: influencer
       - key: LOAD_TEST_OTP_BYPASS_ENABLED
         value: "true"
       - key: LOAD_TEST_OTP
