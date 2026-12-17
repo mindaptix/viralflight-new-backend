@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { getOnlineUserIds } from "../../../infrastructure/socket/chatSocket.js";
 import { communityRecommendationScore } from '../../../application/community/categoryRecommendations.js';
 
 import { toCampaignCard } from "../../../application/campaigns/mappers/campaignMapper.js";
@@ -54,16 +55,34 @@ const membershipMapFor = async (communityIds, userId) => {
   return new Map(rows.map((row) => [String(row.communityId), row]));
 };
 
-const joinedCountsFor = async (communityIds) => {
+export const communityCountsFor = async (
+  communityIds, onlineUserIds = getOnlineUserIds()
+) => {
   if (!communityIds.length) return new Map();
+
+  const onlineIds = onlineUserIds
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
   const rows = await CommunityMembership.aggregate([
-    { $match: { communityId: { $in: communityIds }, isJoined: true } },
-    { $group: { _id: "$communityId", count: { $sum: 1 } } },
+    { $match: { communityId: { $in: communityIds }, isJoined: true, isBanned: { $ne: true } } },
+    {
+      $group: {
+        _id: "$communityId",
+        joinedMemberCount: { $sum: 1 },
+        onlineCount: {
+          $sum: { $cond: [{ $in: ["$userId", onlineIds] }, 1, 0] },
+        },
+      },
+    },
   ]);
-  return new Map(rows.map((row) => [String(row._id), row.count]));
+  return new Map(rows.map(({ _id, joinedMemberCount, onlineCount }) => [
+    String(_id), { joinedMemberCount, onlineCount },
+  ]));
 };
 
-const toCommunityDto = (community, membership, joinedCount = 0) => ({
+export const toCommunityDto = (
+  community, membership, { joinedMemberCount = 0, onlineCount = 0 } = {}
+) => ({
   id: community._id,
   _id: community._id,
   name: community.name,
@@ -72,7 +91,9 @@ const toCommunityDto = (community, membership, joinedCount = 0) => ({
   city: community.city,
   imageUrl: community.imageUrl || "",
   tags: community.tags || [],
-  memberCount: (community.baseMemberCount || 0) + joinedCount,
+  memberCount: (community.baseMemberCount || 0) + joinedMemberCount,
+  joinedMemberCount,
+  onlineCount,
   isJoined: membership?.isJoined === true,
   isFollowing: membership?.isFollowing === true,
 });
@@ -155,16 +176,16 @@ export const listCommunities = asyncHandler(async (req, res) => {
     .sort((a, b) => communityRecommendationScore(b, profile) - communityRecommendationScore(a, profile))
     .slice(skip, skip + limit);
   const ids = communities.map((item) => item._id);
-  const [memberships, joinedCounts] = await Promise.all([
+  const [memberships, counts] = await Promise.all([
     membershipMapFor(ids, userId),
-    joinedCountsFor(ids),
+    communityCountsFor(ids),
   ]);
   const data = communities
     .map((community) => ({
       ...toCommunityDto(
         community,
         memberships.get(String(community._id)),
-        joinedCounts.get(String(community._id)) || 0
+        counts.get(String(community._id))
       ),
       recommendationScore: communityRecommendationScore(community, profile),
     }))
@@ -190,12 +211,12 @@ export const getCommunity = asyncHandler(async (req, res) => {
   }).lean();
   if (!community) throw new NotFoundError("Community not found");
 
-  const [membership, joinedCount, members] = await Promise.all([
+  const [membership, counts, members] = await Promise.all([
     CommunityMembership.findOne({
       communityId,
       userId: userIdOf(req),
     }).lean(),
-    CommunityMembership.countDocuments({ communityId, isJoined: true }),
+    communityCountsFor([community._id]),
     CommunityMembership.find({ communityId, isJoined: true })
       .sort({ joinedAt: -1 })
       .limit(24)
@@ -206,7 +227,7 @@ export const getCommunity = asyncHandler(async (req, res) => {
 
   sendSuccess(res, {
     community: {
-      ...toCommunityDto(community, membership, joinedCount),
+      ...toCommunityDto(community, membership, counts.get(String(community._id))),
       memberIds,
     },
   });
@@ -257,13 +278,10 @@ export const joinCommunity = asyncHandler(async (req, res) => {
     field: "isJoined",
     enabled: true,
   });
-  const joinedCount = await CommunityMembership.countDocuments({
-    communityId: community._id,
-    isJoined: true,
-  });
+  const counts = await communityCountsFor([community._id]);
   sendSuccess(res, {
     message: "Community joined",
-    community: toCommunityDto(community, membership, joinedCount),
+    community: toCommunityDto(community, membership, counts.get(String(community._id))),
   });
 });
 
@@ -274,13 +292,10 @@ export const leaveCommunity = asyncHandler(async (req, res) => {
     field: "isJoined",
     enabled: false,
   });
-  const joinedCount = await CommunityMembership.countDocuments({
-    communityId: community._id,
-    isJoined: true,
-  });
+  const counts = await communityCountsFor([community._id]);
   sendSuccess(res, {
     message: "Community left",
-    community: toCommunityDto(community, membership, joinedCount),
+    community: toCommunityDto(community, membership, counts.get(String(community._id))),
   });
 });
 
@@ -291,13 +306,10 @@ export const followCommunity = asyncHandler(async (req, res) => {
     field: "isFollowing",
     enabled: true,
   });
-  const joinedCount = await CommunityMembership.countDocuments({
-    communityId: community._id,
-    isJoined: true,
-  });
+  const counts = await communityCountsFor([community._id]);
   sendSuccess(res, {
     message: "Community followed",
-    community: toCommunityDto(community, membership, joinedCount),
+    community: toCommunityDto(community, membership, counts.get(String(community._id))),
   });
 });
 
@@ -308,13 +320,10 @@ export const unfollowCommunity = asyncHandler(async (req, res) => {
     field: "isFollowing",
     enabled: false,
   });
-  const joinedCount = await CommunityMembership.countDocuments({
-    communityId: community._id,
-    isJoined: true,
-  });
+  const counts = await communityCountsFor([community._id]);
   sendSuccess(res, {
     message: "Community unfollowed",
-    community: toCommunityDto(community, membership, joinedCount),
+    community: toCommunityDto(community, membership, counts.get(String(community._id))),
   });
 });
 

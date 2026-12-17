@@ -12,6 +12,8 @@ const onlineUsers = new Map(); // userId -> Set of socketIds
 
 export const getChatIO = () => io;
 
+export const getOnlineUserIds = () => [...onlineUsers.keys()];
+
 export const isUserOnline = (userId) => {
   const sockets = onlineUsers.get(String(userId));
   return Boolean(sockets && sockets.size > 0);
