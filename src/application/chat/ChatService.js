@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import AgencyProfile from "../../models/AgencyProfile.js";
 import BrandProfile from "../../models/BrandProfile.js";
 import Campaign from "../../models/Campaign.js";
+import CampaignApplication from "../../models/CampaignApplication.js";
 import ChatMessage from "../../models/ChatMessage.js";
 import Conversation from "../../models/Conversation.js";
 import CommunityMembership from "../../models/CommunityMembership.js";
@@ -86,9 +87,9 @@ export const getParticipantProfile = async (userId) => {
   // user ID. Resolve those records too so existing chats retain real names.
   if (!user) {
     const [influencerProfile, agencyProfile, brandProfile] = await Promise.all([
-      InfluencerProfile.findById(userId).lean(),
-      AgencyProfile.findById(userId).lean(),
-      BrandProfile.findById(userId).lean(),
+      InfluencerProfile.findOne({ $or: [{ _id: userId }, { userId }] }).lean(),
+      AgencyProfile.findOne({ $or: [{ _id: userId }, { userId }] }).lean(),
+      BrandProfile.findOne({ $or: [{ _id: userId }, { userId }] }).lean(),
     ]);
 
     if (influencerProfile) {
@@ -206,6 +207,50 @@ export const getParticipantProfile = async (userId) => {
     : null;
 
   return profile;
+};
+
+// Historical campaign conversations can retain a participant ID after the
+// original account record has disappeared. The application is scoped to the
+// same campaign and exact participant, so its recorded identity is a safe
+// fallback for display. Keep the conversation's participant ID intact.
+export const resolveConversationRecipient = async ({
+  recipientId, campaignId, viewerRole, profile,
+}) => {
+  const fallback = profile || { userId: recipientId, name: "User" };
+  if (!["agency", "brand"].includes(viewerRole) ||
+      !mongoose.Types.ObjectId.isValid(recipientId) ||
+      !mongoose.Types.ObjectId.isValid(campaignId) ||
+      (profile && !["", "user", "creator", "influencer", "partner"].includes(
+        String(profile.name || "").trim().toLowerCase(),
+      ))) {
+    return fallback;
+  }
+
+  const application = await CampaignApplication.findOne({
+    campaignId,
+    $or: [
+      { influencerUserId: recipientId },
+      { influencerProfileId: recipientId },
+    ],
+  }).select("influencerProfileId influencerName").lean();
+  if (!application) return fallback;
+
+  const linkedProfile = application.influencerProfileId
+    ? await InfluencerProfile.findById(application.influencerProfileId).lean()
+    : null;
+  const name = resolveParticipantDisplayName({
+    role: "influencer",
+    profile: linkedProfile,
+    user: { displayName: application.influencerName },
+  });
+  return {
+    ...fallback,
+    userId: recipientId,
+    role: "influencer",
+    name,
+    profileImageUrl: linkedProfile?.profileImageUrl || fallback.profileImageUrl || "",
+    city: linkedProfile?.city || fallback.city || "",
+  };
 };
 
 export const mapChatMessageData = (doc) => ({
@@ -403,7 +448,7 @@ export const listUserConversations = async ({ user, query = {} }) => {
   );
   const profileMap = new Map(profilesArray.map((p) => [toId(p?.userId), p]));
 
-  const data = conversations.map((conv) => {
+  const data = await Promise.all(conversations.map(async (conv) => {
     const otherId = toId(
       conv.participants.find((p) => toId(p) !== currentUserId),
     );
@@ -417,7 +462,12 @@ export const listUserConversations = async ({ user, query = {} }) => {
     return {
       id: toId(conv._id),
       participants: conv.participants.map(toId),
-      recipient: profileMap.get(otherId) || { userId: otherId, name: "User" },
+      recipient: await resolveConversationRecipient({
+        recipientId: otherId,
+        campaignId: toId(conv.campaignId),
+        viewerRole: user.role,
+        profile: profileMap.get(otherId),
+      }),
       campaign_id: toId(conv.campaignId) || null,
       campaign_title: conv.campaignTitle || "",
       last_message: conv.lastMessage?.text || "",
@@ -430,7 +480,7 @@ export const listUserConversations = async ({ user, query = {} }) => {
         ? new Date(conv.createdAt).toISOString()
         : new Date().toISOString(),
     };
-  });
+  }));
 
   return {
     data,
@@ -488,7 +538,12 @@ export const getConversationMessages = async ({
     data: messages.map(mapChatMessageData),
     conversation: {
       id: toId(conversation._id),
-      recipient: recipient || { userId: recipientId, name: "User" },
+      recipient: await resolveConversationRecipient({
+        recipientId,
+        campaignId: toId(conversation.campaignId),
+        viewerRole: user.role,
+        profile: recipient,
+      }),
       campaign_id: toId(conversation.campaignId) || null,
       campaign_title: conversation.campaignTitle || "",
     },
