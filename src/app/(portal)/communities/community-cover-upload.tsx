@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -40,19 +40,45 @@ async function resizeImage(file: File): Promise<string> {
     quality -= 0.08;
     result = canvas.toDataURL("image/jpeg", quality);
   }
+  if (result.length > MAX_ENCODED_LENGTH) {
+    throw new Error(
+      "The cover image is too large after compression. Choose a smaller image.",
+    );
+  }
   return result;
 }
 
 export function CommunityCoverUpload() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const dropzoneRef = useRef<HTMLDivElement>(null);
   const [imageUrl, setImageUrl] = useState("");
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState("");
   const [processing, setProcessing] = useState(false);
   const [dragging, setDragging] = useState(false);
 
+  useEffect(() => {
+    const form = inputRef.current?.form;
+    if (!form) return;
+
+    function validateCover(event: SubmitEvent) {
+      if (imageUrl && !processing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setError(
+        processing
+          ? "Wait for the cover image to finish processing."
+          : "Upload a cover image to create the community.",
+      );
+      dropzoneRef.current?.focus();
+    }
+
+    form.addEventListener("submit", validateCover, true);
+    return () => form.removeEventListener("submit", validateCover, true);
+  }, [imageUrl, processing]);
+
   async function choose(file?: File) {
-    if (!file) return;
+    if (!file || processing) return;
     setError("");
     if (!ACCEPTED_TYPES.has(file.type)) {
       setError("Choose a JPG, PNG or WebP image.");
@@ -67,6 +93,7 @@ export function CommunityCoverUpload() {
     try {
       setImageUrl(await resizeImage(file));
       setFileName(file.name);
+      setError("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not process this image.");
     } finally {
@@ -93,7 +120,7 @@ export function CommunityCoverUpload() {
 
   return (
     <div className="community-cover-field wide">
-      <span className="community-cover-label">Cover image</span>
+      <span className="community-cover-label">Cover image (required)</span>
       <input name="imageUrl" readOnly type="hidden" value={imageUrl} />
       <input
         ref={inputRef}
@@ -108,12 +135,12 @@ export function CommunityCoverUpload() {
           <img alt="Community cover preview" src={imageUrl} />
           <div className="community-cover-preview-copy">
             <strong>{fileName}</strong>
-            <span>Ready to use as the community cover</span>
+            <span>{processing ? "Preparing image…" : "Ready to use as the community cover"}</span>
             <div>
-              <button onClick={() => inputRef.current?.click()} type="button">
+              <button disabled={processing} onClick={() => inputRef.current?.click()} type="button">
                 Replace image
               </button>
-              <button className="danger" onClick={clear} type="button">
+              <button className="danger" disabled={processing} onClick={clear} type="button">
                 Remove
               </button>
             </div>
@@ -130,6 +157,7 @@ export function CommunityCoverUpload() {
           onDragLeave={() => setDragging(false)}
           onDragOver={(event) => event.preventDefault()}
           onDrop={onDrop}
+          ref={dropzoneRef}
           role="button"
           tabIndex={0}
           onKeyDown={(event) => {
@@ -141,7 +169,7 @@ export function CommunityCoverUpload() {
           <small>Click or drag and drop · JPG, PNG or WebP · max 5 MB</small>
         </div>
       )}
-      {error ? <span className="community-cover-error">{error}</span> : null}
+      {error ? <span className="community-cover-error" role="alert">{error}</span> : null}
     </div>
   );
 }

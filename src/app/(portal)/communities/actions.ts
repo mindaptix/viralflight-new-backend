@@ -9,6 +9,28 @@ import { requireSuperAdmin } from "../lib/auth";
 
 export async function createCommunityAction(formData: FormData) {
   await requireSuperAdmin();
+  const imageUrl = String(formData.get("imageUrl") || "").trim();
+  const jpegPrefix = "data:image/jpeg;base64,";
+  if (!imageUrl.startsWith(jpegPrefix) || imageUrl.length > 750_000) {
+    redirect(
+      `/communities?error=${encodeURIComponent("Upload a valid cover image before creating the community.")}`,
+    );
+  }
+  const encoded = imageUrl.slice(jpegPrefix.length);
+  const bytes = Buffer.from(encoded, "base64");
+  if (
+    bytes.toString("base64") !== encoded ||
+    bytes.length < 4 ||
+    bytes[0] !== 0xff ||
+    bytes[1] !== 0xd8 ||
+    bytes[2] !== 0xff ||
+    bytes[bytes.length - 2] !== 0xff ||
+    bytes[bytes.length - 1] !== 0xd9
+  ) {
+    redirect(
+      `/communities?error=${encodeURIComponent("The cover image is invalid. Upload the image again.")}`,
+    );
+  }
   const payload = await getPayload({ config });
   const name = String(formData.get("name") || "").trim();
   const tags = String(formData.get("tags") || "")
@@ -25,7 +47,7 @@ export async function createCommunityAction(formData: FormData) {
         tagline: String(formData.get("tagline") || "").trim(),
         category: String(formData.get("category") || "").trim(),
         city: String(formData.get("city") || "").trim(),
-        imageUrl: String(formData.get("imageUrl") || "").trim(),
+        imageUrl,
         tags,
         baseMemberCount: Math.max(
           0,
