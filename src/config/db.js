@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 import User from "../models/User.js";
+import CommunityChatMessage from "../models/CommunityChatMessage.js";
 
 const connectDB = async () => {
   const databaseURL = process.env.MONGO_URI || process.env.DATABASE_URL;
@@ -13,6 +14,7 @@ const connectDB = async () => {
   try {
     await mongoose.connect(databaseURL);
     await User.syncIndexes();
+    await CommunityChatMessage.init();
     console.log("MongoDB connected");
   } catch (error) {
     console.error(error.message);

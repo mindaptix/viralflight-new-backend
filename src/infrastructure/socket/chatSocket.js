@@ -6,6 +6,10 @@ import {
   sendMessage,
 } from "../../application/chat/ChatService.js";
 import User from "../../models/User.js";
+import CommunityMembership from "../../models/CommunityMembership.js";
+import {
+  requireCommunityChatMember, sendCommunityMessage,
+} from "../../application/community/communityChatService.js";
 
 let io = null;
 const onlineUsers = new Map(); // userId -> Set of socketIds
@@ -18,6 +22,34 @@ export const isUserOnline = (userId) => {
   const sockets = onlineUsers.get(String(userId));
   return Boolean(sockets && sockets.size > 0);
 };
+
+const communityRoom = (id) => `community:${String(id).toLowerCase()}`;
+
+export async function broadcastCommunityMessage(message) {
+  if (!io) return;
+  const room = communityRoom(message.communityId);
+  const sockets = await io.in(room).fetchSockets();
+  if (sockets.length === 0) return;
+  const users = [...new Set(sockets.map((socket) => String(socket.data.userId)))];
+  const memberships = await CommunityMembership.find({
+    communityId: message.communityId,
+    userId: { $in: users },
+    isJoined: true,
+    isBanned: { $ne: true },
+  }).select("userId").lean();
+  const allowed = new Set(memberships.map((member) => String(member.userId)));
+  for (const socket of sockets) {
+    const userId = String(socket.data.userId);
+    if (!allowed.has(userId)) {
+      await socket.leave(room);
+      continue;
+    }
+    socket.emit("community_message", {
+      ...message,
+      isMine: message.senderId === userId,
+    });
+  }
+}
 
 export const initChatSocket = (httpServer) => {
   io = new Server(httpServer, {
@@ -51,6 +83,7 @@ export const initChatSocket = (httpServer) => {
         return next(new Error("Invalid or expired authentication token"));
       }
       socket.user = decoded;
+      socket.data.userId = String(decoded.userId);
       next();
     } catch (err) {
       next(new Error("Invalid or expired authentication token"));
@@ -74,6 +107,38 @@ export const initChatSocket = (httpServer) => {
     if (onlineUsers.get(userId).size === 1) {
       io.emit("user_presence", { userId, isOnline: true });
     }
+
+    socket.on("join_community", async (payload, callback) => {
+      try {
+        const communityId = payload?.communityId;
+        await requireCommunityChatMember(socket.user, communityId);
+        await socket.join(communityRoom(communityId));
+        if (typeof callback === "function") callback({ success: true });
+      } catch (error) {
+        if (typeof callback === "function") callback({ success: false, error: error.message });
+      }
+    });
+
+    socket.on("leave_community", (payload) => {
+      if (payload?.communityId) socket.leave(communityRoom(payload.communityId));
+    });
+
+    socket.on("send_community_message", async (payload, callback) => {
+      try {
+        const message = await sendCommunityMessage({
+          user: socket.user,
+          communityId: payload?.communityId,
+          text: payload?.text,
+          clientMessageId: payload?.clientMessageId,
+        });
+        if (typeof callback === "function") callback({ success: true, data: message });
+        await broadcastCommunityMessage(message).catch((error) =>
+          console.error("Community message delivery failed", error.message)
+        );
+      } catch (error) {
+        if (typeof callback === "function") callback({ success: false, error: error.message });
+      }
+    });
 
     // ─── Join Conversation / Room ──────────────────────────────────────────
     const handleJoin = ({ conversationId, roomId }, callback) => {

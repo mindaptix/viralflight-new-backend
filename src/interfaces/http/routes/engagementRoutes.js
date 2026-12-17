@@ -1,4 +1,8 @@
 import express from "express";
+import { listCommunityMessages, sendCommunityMessage } from "../../../application/community/communityChatService.js";
+import { broadcastCommunityMessage } from "../../../infrastructure/socket/chatSocket.js";
+import { asyncHandler } from "../../../shared/http/asyncHandler.js";
+import { sendSuccess } from "../../../shared/http/respond.js";
 import { getAiRecommendationStatus, scanRecommendations, clearRecommendations } from '../controllers/communityAiController.js';
 
 import {
@@ -40,6 +44,23 @@ router.get(
   influencerAuth,
   listCommunityMembers
 );
+router.get("/communities/:communityId/messages", influencerAuth, asyncHandler(async (req, res) => {
+  const result = await listCommunityMessages({
+    user: req.user, communityId: req.params.communityId,
+    before: req.query.before, after: req.query.after, limit: req.query.limit,
+  });
+  sendSuccess(res, result);
+}));
+router.post("/communities/:communityId/messages", influencerAuth, asyncHandler(async (req, res) => {
+  const message = await sendCommunityMessage({
+    user: req.user, communityId: req.params.communityId,
+    text: req.body?.text, clientMessageId: req.body?.clientMessageId,
+  });
+  await broadcastCommunityMessage(message).catch((error) =>
+    console.error("Community message delivery failed", error.message)
+  );
+  sendSuccess(res, { data: message });
+}));
 router.post("/communities/:communityId/join", influencerAuth, joinCommunity);
 router.delete("/communities/:communityId/join", influencerAuth, leaveCommunity);
 router.post("/communities/:communityId/follow", influencerAuth, followCommunity);
